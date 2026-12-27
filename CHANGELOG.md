@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Redesenha a Central em GTK 4 e libadwaita com resumo da consulta, listas por repositório e indicação discreta de reinício.
+- Permite buscar por pacote ou origem com contagens filtradas e consultar novamente com Ctrl+R ou F5.
+- Simplifica as telas de consulta, sistema atualizado, falha e instalação, com progresso por pacote e terminal recolhível.
+- Atualiza os diálogos de autenticação e reinicialização.
+
 ## 0.4.7
 
 - Corrige o reconhecimento do andamento dos pacotes e a lista exibida ao final.

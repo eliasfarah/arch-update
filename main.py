@@ -15,36 +15,32 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from update_backend import UpdateSession
 
 
 APP_ID = "io.github.farah.archupdatecenter"
-APP_VERSION = "0.4.7"
-APP_STYLES = b"""
-label.category-dot { font-size: 11px; }
-label.category-core, .package-accent.category-core { color: #62a0ea; background-color: #62a0ea; }
-label.category-extra, .package-accent.category-extra { color: #c061cb; background-color: #c061cb; }
-label.category-multilib, .package-accent.category-multilib { color: #33b7a5; background-color: #33b7a5; }
-label.category-aur, .package-accent.category-aur { color: #e5a50a; background-color: #e5a50a; }
-label.category-other, .package-accent.category-other { color: #8a8a8a; background-color: #8a8a8a; }
-label.category-count, label.source-chip {
-  border-radius: 999px;
-  padding: 3px 9px;
-  font-weight: 600;
-}
-label.category-count.category-core, label.source-chip.category-core { background-color: alpha(#62a0ea, 0.14); }
-label.category-count.category-extra, label.source-chip.category-extra { background-color: alpha(#c061cb, 0.14); }
-label.category-count.category-multilib, label.source-chip.category-multilib { background-color: alpha(#33b7a5, 0.14); }
-label.category-count.category-aur, label.source-chip.category-aur { background-color: alpha(#e5a50a, 0.16); }
-label.category-count.category-other, label.source-chip.category-other { background-color: alpha(#8a8a8a, 0.14); }
-.package-accent { border-radius: 3px; }
-label.package-status-done { color: #2ec27e; font-weight: 600; }
-image.package-status-done { color: #2ec27e; }
-.package-activity { color: @accent_color; min-width: 24px; min-height: 24px; }
-label.package-status-failed { color: #e01b24; font-weight: 600; }
-label.package-status-pending { color: alpha(currentColor, 0.62); }
-label.package-status-skipped { color: alpha(currentColor, 0.62); }
+APP_VERSION = "0.5.0"
+APP_STYLES = """
+.summary-title { font-size: 1.65rem; font-weight: 750; letter-spacing: -0.6px; }
+.summary-detail, .package-status-pending, .package-status-skipped { color: alpha(currentColor, 0.68); }
+.repository { font-weight: 650; }
+.repository-count { font-variant-numeric: tabular-nums; }
+.packages row { padding: 3px 6px; }
+.packages .subtitle { font-variant-numeric: tabular-nums; }
+.package-icon { color: var(--accent-color); background: alpha(var(--accent-color), 0.09);
+                padding: 9px; border-radius: 11px; }
+.package-status-done { color: var(--success-color); }
+.package-status-failed { color: var(--error-color); font-weight: 600; }
+.package-activity { color: var(--accent-color); }
+.status-icon { padding: 22px; border-radius: 50%; color: var(--accent-color);
+               background: alpha(var(--accent-color), 0.1); }
+.status-icon.success { color: var(--success-color); background: alpha(var(--success-color), 0.1); }
+.status-icon.error { color: var(--error-color); background: alpha(var(--error-color), 0.1); }
+.notice { background: alpha(var(--warning-color), 0.09); padding: 10px 14px; border-radius: 12px; }
+.notice image { color: var(--warning-color); }
+searchentry { border-radius: 12px; padding: 6px 10px; min-height: 26px; }
+.terminal, .terminal text { background: #16191f; color: #edf1fa; }
 """
 
 PACMAN_ACTION = re.compile(
@@ -93,8 +89,8 @@ class UpdateCenter(Adw.Application):
             return
         self.window = Adw.ApplicationWindow(application=self, title="Atualizações do sistema")
         self._install_styles()
-        self.window.set_default_size(840, 720)
-        self.window.set_size_request(580, 520)
+        self.window.set_default_size(760, 680)
+        self.window.set_size_request(420, 480)
         self.window.connect("close-request", self._on_close_request)
         self.build_ui()
         self.window.present()
@@ -105,7 +101,7 @@ class UpdateCenter(Adw.Application):
         if display is None:
             return
         self.style_provider = Gtk.CssProvider()
-        self.style_provider.load_from_data(APP_STYLES)
+        self.style_provider.load_from_string(APP_STYLES)
         Gtk.StyleContext.add_provider_for_display(
             display,
             self.style_provider,
@@ -113,11 +109,10 @@ class UpdateCenter(Adw.Application):
         )
 
     def build_ui(self):
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root = Adw.ToolbarView()
         self.window.set_content(root)
-
         header = Adw.HeaderBar()
-        header.set_title_widget(Gtk.Label(label="Atualizações", css_classes=["title"]))
+        header.set_title_widget(Adw.WindowTitle(title="Atualizações do sistema"))
         about_action = Gio.SimpleAction.new("about", None)
         about_action.connect("activate", self._show_about)
         self.add_action(about_action)
@@ -129,118 +124,98 @@ class UpdateCenter(Adw.Application):
         self.refresh_button = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Procurar atualizações")
         self.refresh_button.add_css_class("flat")
         self.refresh_button.connect("clicked", lambda *_: self.refresh())
-        header.pack_end(self.refresh_button)
-        root.append(header)
+        header.pack_start(self.refresh_button)
+        root.add_top_bar(header)
+        self.set_accels_for_action("app.refresh", ["<Control>r", "F5"])
+        refresh_action = Gio.SimpleAction.new("refresh", None)
+        refresh_action.connect("activate", lambda *_: self.refresh())
+        self.add_action(refresh_action)
 
-        page = Adw.Clamp(maximum_size=900, tightening_threshold=620, vexpand=True)
-        page.set_margin_top(22)
-        page.set_margin_bottom(18)
-        page.set_margin_start(26)
-        page.set_margin_end(26)
-        root.append(page)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, vexpand=True)
+        page = Adw.Clamp(maximum_size=740, tightening_threshold=520)
+        root.set_content(page)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                          margin_start=24, margin_end=24, margin_top=14, margin_bottom=22)
         page.set_child(content)
 
-        self.page_title = Gtk.Label(label="Revise antes de instalar", xalign=0)
-        self.page_title.add_css_class("title-1")
-        self.page_subtitle = Gtk.Label(label="Confira os nomes e as versões que serão atualizadas.", xalign=0)
-        self.page_subtitle.add_css_class("dim-label")
-        self.page_subtitle.set_wrap(True)
-        content.append(self.page_title)
-        content.append(self.page_subtitle)
+        self.summary = Gtk.Box(spacing=16, margin_bottom=4)
+        theme = Gtk.IconTheme.get_for_display(self.window.get_display())
+        theme.add_search_path(os.path.join(os.path.dirname(__file__), "data/icons"))
+        icon = Gtk.Image(icon_name=APP_ID, pixel_size=76)
+        self.summary.append(icon)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
+        self.page_title = Gtk.Label(xalign=0, wrap=True, css_classes=["summary-title"])
+        self.page_subtitle = Gtk.Label(xalign=0, wrap=True, css_classes=["summary-detail"])
+        titles.append(self.page_title)
+        titles.append(self.page_subtitle)
+        self.restart_hint = Gtk.Box(spacing=5, visible=False, css_classes=["summary-detail"],
+                                    tooltip_text="Reinicie o computador após instalar estas atualizações.")
+        self.restart_hint.append(Gtk.Image(icon_name="system-reboot-symbolic", pixel_size=14))
+        self.restart_hint.append(Gtk.Label(label="Reinício necessário", css_classes=["caption"]))
+        titles.append(self.restart_hint)
+        self.summary.append(titles)
+        content.append(self.summary)
 
-        self.notice = Adw.Banner(title="")
-        self.notice.set_revealed(False)
+        self.notice = Gtk.Box(spacing=10, visible=False, css_classes=["notice"])
+        self.notice_icon = Gtk.Image(icon_name="dialog-warning-symbolic")
+        self.notice_label = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+        self.notice.append(self.notice_icon)
+        self.notice.append(self.notice_label)
         content.append(self.notice)
 
-        self.pages = Gtk.Stack(vexpand=True)
-        self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.pages = Gtk.Stack(vexpand=True, vhomogeneous=False, hhomogeneous=False,
+                               transition_type=Gtk.StackTransitionType.CROSSFADE)
         content.append(self.pages)
-        self.package_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, vexpand=True)
+        self.package_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.pages.add_named(self.package_page, "packages")
-
-        section_head = Gtk.Box(spacing=8)
-        section_title = Gtk.Label(label="Pacotes a atualizar", xalign=0, hexpand=True)
-        section_title.add_css_class("heading")
-        self.count = Gtk.Label(label="", css_classes=["dim-label", "caption"])
-        section_head.append(section_title)
-        section_head.append(self.count)
-        self.package_page.append(section_head)
-
-        self.search = Gtk.SearchEntry(placeholder_text="Buscar pacote pelo nome…")
+        search_bar = Gtk.Box(spacing=12)
+        self.search = Gtk.SearchEntry(placeholder_text="Buscar pacote ou repositório", hexpand=True)
         self.search.connect("search-changed", self.filter_packages)
-        self.package_page.append(self.search)
+        self.count = Gtk.Label(css_classes=["caption", "dim-label"])
+        search_bar.append(self.search)
+        search_bar.append(self.count)
+        self.package_page.append(search_bar)
 
-        self.package_placeholder = Gtk.Label(label="Nenhuma atualização disponível", margin_top=24, margin_bottom=24)
-        self.package_placeholder.add_css_class("dim-label")
-        self.package_list = Gtk.ListBox()
-        self.package_list.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.package_list.set_placeholder(self.package_placeholder)
-        self.package_rows = []
-        self.package_list.set_filter_func(self._filter_package_row)
-        self.package_scroller = Gtk.ScrolledWindow(vexpand=True, min_content_height=180,
-                                                   hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.package_scroller.add_css_class("card")
-        self.package_scroller.set_child(self.package_list)
+        self.groups = {}
+        self.package_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                                    margin_start=3, margin_end=3, margin_top=8, margin_bottom=6)
+        self.package_placeholder = Adw.StatusPage(title="Nenhum resultado",
+                                                 description="Tente outro nome ou repositório.",
+                                                 icon_name="system-search-symbolic")
+        self.package_scroller = self._scroller(self.package_list)
         self.package_page.append(self.package_scroller)
+        self.package_page.append(self.package_placeholder)
 
-        self.loading_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14,
-                                    halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        self.loading_spinner = Gtk.Spinner()
-        self.loading_spinner.set_size_request(48, 48)
-        self.loading_spinner.add_css_class("package-activity")
-        self.loading_page.append(self.loading_spinner)
-        loading_title = Gtk.Label(label="Buscando atualizações", css_classes=["heading"])
-        self.loading_page.append(loading_title)
-        loading_detail = Gtk.Label(label="Consultando os repositórios e o AUR…", css_classes=["dim-label"])
-        self.loading_page.append(loading_detail)
-        self.pages.add_named(self.loading_page, "loading")
-        self.empty_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
-                                  halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-        empty_label = Gtk.Label(label="Nenhum pacote disponível", css_classes=["heading", "dim-label"])
-        self.empty_page.append(empty_label)
-        check_again = Gtk.Button(label="Verificar novamente", halign=Gtk.Align.CENTER)
-        check_again.add_css_class("pill")
-        check_again.connect("clicked", lambda *_: self.refresh())
-        self.empty_page.append(check_again)
-        self.pages.add_named(self.empty_page, "empty")
+        status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                         halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.pages.add_named(self._scroller(status), "status")
+        self.loading_spinner = Adw.Spinner(width_request=52, height_request=52,
+                                           css_classes=["package-activity"], halign=Gtk.Align.CENTER)
+        self.status_icon = Gtk.Image(pixel_size=44, halign=Gtk.Align.CENTER)
+        self.status_title = Gtk.Label(css_classes=["summary-title"], margin_top=10,
+                                      wrap=True, justify=Gtk.Justification.CENTER)
+        self.status_detail = Gtk.Label(css_classes=["summary-detail"], wrap=True, selectable=True,
+                                       wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=54,
+                                       justify=Gtk.Justification.CENTER)
+        self.retry = Gtk.Button(halign=Gtk.Align.CENTER, margin_top=14, css_classes=["pill"])
+        self.retry.connect("clicked", lambda *_: self.refresh())
+        for widget in (self.loading_spinner, self.status_icon, self.status_title, self.status_detail, self.retry):
+            status.append(widget)
 
-        self.operation_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, vexpand=True)
+        self.operation_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.pages.add_named(self.operation_page, "operation")
-        operation_header = Gtk.Box(spacing=10)
-        self.operation_spinner = Gtk.Spinner()
-        operation_header.append(self.operation_spinner)
-        self.operation_label = Gtk.Label(label="Preparando a atualização…", xalign=0, hexpand=True)
-        self.operation_label.add_css_class("heading")
-        operation_header.append(self.operation_label)
-        self.operation_page.append(operation_header)
-
-        self.operation_progress_label = Gtk.Label(label="Preparando a lista de pacotes…", xalign=0)
-        self.operation_progress_label.add_css_class("dim-label")
+        self.operation_progress_label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
         self.operation_page.append(self.operation_progress_label)
-        self.operation_progress = Gtk.ProgressBar(show_text=False)
+        self.operation_progress = Gtk.ProgressBar(margin_bottom=6)
         self.operation_page.append(self.operation_progress)
-
-        self.operation_package_placeholder = Gtk.Label(
-            label="A lista aparecerá quando o yay iniciar a instalação.",
-            margin_top=18, margin_bottom=18,
-        )
-        self.operation_package_placeholder.add_css_class("dim-label")
-        self.operation_package_list = Gtk.ListBox()
-        self.operation_package_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.operation_package_placeholder = Gtk.Label(wrap=True, margin_top=18, margin_bottom=18,
+                                                       css_classes=["dim-label"])
+        self.operation_package_list = self._new_list()
         self.operation_package_list.set_placeholder(self.operation_package_placeholder)
         self.operation_package_list.set_filter_func(self._filter_operation_package)
-        self.operation_package_scroller = Gtk.ScrolledWindow(vexpand=True, min_content_height=150,
-                                                              hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.operation_package_scroller.add_css_class("boxed-list")
-        self.operation_package_scroller.set_child(self.operation_package_list)
-        self.operation_page.append(self.operation_package_scroller)
+        self.operation_package_list.set_valign(Gtk.Align.START)
+        self.operation_page.append(self._scroller(self.operation_package_list))
 
-        self.operation_log_toggle = Gtk.ToggleButton(label="Ver terminal", icon_name="utilities-terminal-symbolic")
-        self.operation_log_toggle.add_css_class("flat")
-        self.operation_log_toggle.set_halign(Gtk.Align.START)
-        self.operation_page.append(self.operation_log_toggle)
-
+        self.operation_log_toggle = Gtk.ToggleButton(label="Ver terminal", css_classes=["flat"])
         self.operation_log = Gtk.TextView(editable=False, cursor_visible=False,
                                          wrap_mode=Gtk.WrapMode.WORD_CHAR, monospace=True,
                                          top_margin=12, bottom_margin=12, left_margin=12, right_margin=12)
@@ -254,23 +229,39 @@ class UpdateCenter(Adw.Application):
         self.operation_page.append(self.operation_log_revealer)
         self.operation_log_toggle.connect("toggled", self._toggle_operation_log)
 
-        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        self.bottom_box = bottom
-        bottom.set_margin_top(12)
-        bottom.set_margin_bottom(18)
-        bottom.set_margin_start(26)
-        bottom.set_margin_end(26)
-        self.bottom_label = Gtk.Label(label="", xalign=0, hexpand=True)
-        self.bottom_label.add_css_class("dim-label")
-        bottom.append(self.bottom_label)
-        self.apply_button = Gtk.Button(label="Instalar atualizações", icon_name="software-update-available-symbolic")
-        self.apply_button.add_css_class("suggested-action")
-        self.apply_button.add_css_class("pill")
+        self.operation_log.add_css_class("terminal")
+        self.bottom_box = Gtk.Box(spacing=12)
+        content.append(self.bottom_box)
+        self.bottom_label = Gtk.Label(xalign=0, wrap=True, hexpand=True,
+                                      css_classes=["caption", "summary-detail"])
+        self.bottom_box.append(self.operation_log_toggle)
+        self.bottom_box.append(self.bottom_label)
+        self.apply_button = Gtk.Button(css_classes=["suggested-action", "pill"], valign=Gtk.Align.CENTER)
         self.apply_button.connect("clicked", self.on_primary_action)
-        bottom.append(self.apply_button)
-        self.bottom_separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        root.append(self.bottom_separator)
-        root.append(bottom)
+        self.bottom_box.append(self.apply_button)
+
+    @staticmethod
+    def _scroller(child):
+        return Gtk.ScrolledWindow(child=child, vexpand=True, min_content_height=100,
+                                  hscrollbar_policy=Gtk.PolicyType.NEVER)
+
+    @staticmethod
+    def _new_list():
+        return Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list", "packages"])
+
+    def _show_status(self, state, title, detail):
+        self.summary.set_visible(False)
+        self.bottom_box.set_visible(False)
+        self.pages.set_visible_child_name("status")
+        loading = state == "loading"
+        self.loading_spinner.set_visible(loading)
+        self.status_icon.set_visible(not loading)
+        self.status_icon.set_from_icon_name("emblem-ok-symbolic" if state == "success" else "dialog-warning-symbolic")
+        self.status_icon.set_css_classes(["status-icon", state])
+        self.status_title.set_label(title)
+        self.status_detail.set_label(detail)
+        self.retry.set_visible(not loading)
+        self.retry.set_label("Verificar novamente" if state == "success" else "Tentar novamente")
 
     def _show_about(self, *_):
         dialog = Adw.AboutDialog(
@@ -287,89 +278,43 @@ class UpdateCenter(Adw.Application):
     def set_busy(self, busy):
         self.busy = busy
         self.refresh_button.set_sensitive(not busy)
-        self.apply_button.set_sensitive(not busy)
-        if busy:
-            self.apply_button.set_label("Aguarde…")
-        else:
-            self.update_primary_button()
-
-    def update_primary_button(self):
-        if self.awaiting_refresh:
-            label = "Conferir atualizações"
-        elif len(self.packages) == 1:
-            label = "Instalar 1 atualização"
-        else:
-            label = f"Instalar {len(self.packages)} atualizações" if self.packages else "Verificar e atualizar"
-        self.apply_button.set_label(label)
-        self.bottom_label.set_label(
-            f"{len(self.packages)} pacote" + ("s" if len(self.packages) != 1 else "")
-            if self.packages else ""
-        )
-
-    def clear_packages(self):
-        self.package_rows.clear()
-        child = self.package_list.get_first_child()
-        while child:
-            nxt = child.get_next_sibling()
-            self.package_list.remove(child)
-            child = nxt
-
-    def _filter_package_row(self, row):
-        query = self.search.get_text().strip().casefold()
-        if not query:
-            return True
-        if getattr(row, "is_group_heading", False):
-            return any(
-                query in package_row.package_name.casefold()
-                or query in package_row.package_source.casefold()
-                for package_row in self.package_rows
-                if package_row.package_group == row.package_group
-            )
-        return query in row.package_name.casefold() or query in row.package_source.casefold()
+        self.apply_button.set_visible(not busy)
+        self.operation_log_toggle.set_visible(self.operation_active or self.awaiting_refresh)
+        self.bottom_label.set_visible(not self.operation_active and not self.awaiting_refresh)
+        self.apply_button.set_hexpand(self.awaiting_refresh)
+        self.apply_button.set_halign(Gtk.Align.END)
+        self.apply_button.set_label("Conferir atualizações" if self.awaiting_refresh else "Instalar tudo")
 
     def filter_packages(self, *_):
-        query = self.search.get_text().strip()
-        self.package_placeholder.set_text(
-            "Nenhum pacote corresponde à busca" if query else "Nenhuma atualização disponível"
-        )
-        if query:
-            visible_count = sum(
-                query.casefold() in row.package_name.casefold()
-                or query.casefold() in row.package_source
-                for row in self.package_rows
-            )
-            self.count.set_label(f"{visible_count} de {len(self.package_rows)}")
-        elif self.packages:
-            total = len(self.package_rows)
-            self.count.set_label(f"{total} pacote" if total == 1 else f"{total} pacotes")
-        self.package_list.invalidate_filter()
+        query = self.search.get_text().strip().casefold()
+        total = 0
+        for section, _, count, rows in self.groups.values():
+            visible = 0
+            for row in rows:
+                match = query in row.search_text
+                row.set_visible(match)
+                visible += match
+            section.set_visible(bool(visible))
+            count.set_label(str(visible))
+            total += visible
+        self.count.set_visible(bool(query))
+        self.count.set_label(f"{total} de {len(self.packages)}")
+        self.package_placeholder.set_visible(not total)
+        self.package_scroller.set_visible(bool(total))
 
-    def set_notice(self, text="", warning=False):
-        self.notice.set_title(text)
-        self.notice.set_revealed(bool(text))
-        if warning:
-            self.notice.add_css_class("warning")
-        else:
-            self.notice.remove_css_class("warning")
+    def set_notice(self, text=""):
+        self.notice_label.set_label(text)
+        self.notice.set_visible(bool(text))
 
     def refresh(self):
         if self.busy:
             return
-        for widget in (self.page_title, self.page_subtitle, self.bottom_box, self.bottom_separator):
-            widget.set_visible(True)
         self.awaiting_refresh = False
         self.query_ok = False
-        self.pages.set_visible_child_name("loading")
-        self.loading_spinner.start()
-        self.page_title.set_label("Revise antes de instalar")
-        self.page_subtitle.set_label("Confira os nomes e as versões que serão atualizadas.")
-        self.refresh_button.set_sensitive(True)
         self.set_busy(True)
         self.set_notice()
-        self.count.set_label("")
+        self._show_status("loading", "Buscando atualizações", "Consultando os repositórios do Arch Linux e o AUR…")
         self.search.set_text("")
-        self.search.set_visible(False)
-        self.clear_packages()
         threading.Thread(target=self._check_worker, daemon=True).start()
 
     def _check_worker(self):
@@ -395,94 +340,60 @@ class UpdateCenter(Adw.Application):
             GLib.idle_add(self._show_updates, [], str(exc), 1)
 
     def _show_updates(self, entries, err, code):
-        self.loading_spinner.stop()
-        self.pages.set_visible_child_name("packages")
-        self.package_placeholder.set_text(
-            "Não foi possível carregar os pacotes" if err or code not in (0, 1, 2)
-            else "Nenhuma atualização disponível"
-        )
-        self.set_busy(False)
-        self.apply_button.set_label("Instalar atualizações")
         self.packages = entries
-        self.query_ok = bool(entries) or (not err and code in (0, 1, 2))
-        self.clear_packages()
-        current_group = None
-        group_titles = {
-            "core": "Core",
-            "extra": "Extra",
-            "multilib": "Multilib",
-            "aur": "AUR",
-            "other": "Outros repositórios",
-        }
-        group_counts = {}
-        for _name, _old, _new, group, _source in entries:
-            group_counts[group] = group_counts.get(group, 0) + 1
-        for name, old, new, group, source in entries:
-            if group != current_group:
-                heading = Gtk.ListBoxRow()
-                heading.set_selectable(False)
-                heading.set_activatable(False)
-                heading.is_group_heading = True
-                heading.package_group = group
-                heading_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
-                heading_box.set_margin_top(13)
-                heading_box.set_margin_bottom(6)
-                heading_box.set_margin_start(16)
-                heading_box.set_margin_end(16)
-                category_dot = Gtk.Label(label="●")
-                category_dot.add_css_class("category-dot")
-                category_dot.add_css_class(f"category-{group}")
-                heading_label = Gtk.Label(label=group_titles[group], xalign=0, hexpand=True)
-                heading_label.add_css_class("heading")
-                heading_count = Gtk.Label(label=str(group_counts[group]))
-                heading_count.add_css_class("category-count")
-                heading_count.add_css_class(f"category-{group}")
-                heading_box.append(category_dot)
-                heading_box.append(heading_label)
-                heading_box.append(heading_count)
-                heading.set_child(heading_box)
-                self.package_list.append(heading)
-                current_group = group
-            row = Adw.ActionRow(title=name, subtitle=f"Versão atual  {old}    →    Nova versão  {new}")
-            row.set_title_lines(1)
-            row.set_subtitle_lines(2)
-            row.set_subtitle_selectable(True)
-            row.set_activatable(False)
-            source_label = Gtk.Label(label=source)
-            source_label.add_css_class("dim-label")
-            source_label.add_css_class("source-chip")
-            source_label.add_css_class(f"category-{group}")
-            row.add_suffix(source_label)
-            accent = Gtk.Box()
-            accent.set_size_request(4, 30)
-            accent.set_valign(Gtk.Align.CENTER)
-            accent.add_css_class("package-accent")
-            accent.add_css_class(f"category-{group}")
-            row.add_prefix(accent)
-            row.set_selectable(False)
-            row.package_name = name
-            row.package_source = source.casefold()
-            row.package_group = group
-            self.package_list.append(row)
-            self.package_rows.append(row)
-        self.count.set_label((f"{len(entries)} pacote" if len(entries) == 1 else f"{len(entries)} pacotes") if entries else "")
-        self.search.set_visible(bool(entries))
-        if entries:
-            self.page_title.set_label("Atualizações disponíveis")
-            self.page_subtitle.set_label(f"Consultado às {datetime.now().strftime('%H:%M')} · A lista pode mudar antes da instalação.")
-            self.set_notice("Esta atualização inclui componentes que exigem reiniciar o computador." if any(requires_restart(item[0]) for item in entries) else "")
-        elif not err and code in (0, 1, 2):
-            self.pages.set_visible_child_name("empty")
-            self.set_notice()
-            for widget in (self.page_title, self.page_subtitle, self.bottom_box, self.bottom_separator):
-                widget.set_visible(False)
+        self.query_ok = not err and code == 0
+        self.set_busy(False)
+        timestamp = datetime.now().strftime("%H:%M")
+        if not self.query_ok:
+            self._show_status("error", "Falha na consulta", err or "Confira sua conexão e tente novamente.")
+        elif not entries:
+            self._show_status("success", "Sistema atualizado", f"Última verificação às {timestamp}")
         else:
-            self.page_title.set_label("Não foi possível procurar atualizações")
-            self.page_subtitle.set_label("Confira a mensagem e tente novamente.")
-            self.set_notice(err or "Confira a conexão com a internet e tente novamente.", True)
-        self.apply_button.set_sensitive(self.query_ok)
-        self.update_primary_button()
+            self._populate_packages(entries)
+            self.summary.set_visible(True)
+            self.bottom_box.set_visible(True)
+            self.pages.set_visible_child_name("packages")
+            total = len(entries)
+            self.page_title.set_label("1 atualização disponível" if total == 1 else f"{total} atualizações disponíveis")
+            self.page_subtitle.set_label(f"Arch Linux  ·  Verificado às {timestamp}")
+            self.bottom_label.set_label("A lista pode mudar ao sincronizar os repositórios.")
+            self.restart_hint.set_visible(any(requires_restart(item[0]) for item in entries))
         return GLib.SOURCE_REMOVE
+
+    def _populate_packages(self, entries):
+        for section, _, _, _ in self.groups.values():
+            self.package_list.remove(section)
+        self.groups.clear()
+        for name, old, new, group, source in entries:
+            if source not in self.groups:
+                section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+                heading = Gtk.Box(spacing=8, margin_start=4)
+                heading.append(Gtk.Label(label=source, css_classes=["repository"]))
+                count = Gtk.Label(css_classes=["repository-count", "dim-label", "caption"])
+                heading.append(count)
+                section.append(heading)
+                packages = self._new_list()
+                section.append(packages)
+                self.package_list.append(section)
+                self.groups[source] = section, packages, count, []
+            _, packages, _, rows = self.groups[source]
+            row = self._package_row(name, old, new, group)
+            row.search_text = f"{name} {source}".casefold()
+            packages.append(row)
+            rows.append(row)
+        self.filter_packages()
+        self.package_scroller.get_vadjustment().set_value(0)
+
+    @staticmethod
+    def _package_row(name, old, new, group):
+        row = Adw.ActionRow(title=name, use_markup=False, title_lines=1, subtitle_lines=2,
+                            subtitle_selectable=True, activatable=False, selectable=False)
+        if old or new:
+            row.set_subtitle(f"{old}   →   {new}")
+        icon = {"core": "preferences-system-symbolic", "aur": "system-users-symbolic",
+                "multilib": "applications-engineering-symbolic"}.get(group, "package-x-generic-symbolic")
+        row.add_prefix(Gtk.Image(icon_name=icon, valign=Gtk.Align.CENTER, css_classes=["package-icon"]))
+        return row
 
     def on_primary_action(self, *_):
         if self.awaiting_refresh:
@@ -496,11 +407,8 @@ class UpdateCenter(Adw.Application):
         button.set_label("Ocultar terminal" if visible else "Ver terminal")
 
     def _clear_operation_packages(self):
-        child = self.operation_package_list.get_first_child()
-        while child:
-            nxt = child.get_next_sibling()
-            self.operation_package_list.remove(child)
-            child = nxt
+        self.operation_package_list.remove_all()
+        self.operation_package_placeholder.set_label("Aguardando pacotes…")
         self.operation_package_rows.clear()
         self.operation_finished_view = False
         self.operation_package_list.invalidate_filter()
@@ -511,22 +419,8 @@ class UpdateCenter(Adw.Application):
     def _add_operation_package(self, name, old="", new="", group="other", source=""):
         if name in self.operation_package_rows:
             return self.operation_package_rows[name]
-        row = Adw.ActionRow(title=name)
-        row.set_title_lines(1)
-        if old or new:
-            row.set_subtitle(f"{old}  →  {new}")
-        elif source:
-            row.set_subtitle(source)
-        row.set_activatable(False)
-        row.set_selectable(False)
+        row = self._package_row(name, old, new, group)
         row.operation_state = "pending"
-        if group in {"core", "extra", "multilib", "aur", "other"}:
-            accent = Gtk.Box()
-            accent.set_size_request(4, 28)
-            accent.set_valign(Gtk.Align.CENTER)
-            accent.add_css_class("package-accent")
-            accent.add_css_class(f"category-{group}")
-            row.add_prefix(accent)
         status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_box.set_valign(Gtk.Align.CENTER)
         spinner = Gtk.Spinner()
@@ -624,7 +518,7 @@ class UpdateCenter(Adw.Application):
         yay = shutil.which("yay")
         sudo = shutil.which("sudo")
         if not yay or not sudo:
-            self.set_notice("Preciso encontrar yay e sudo para continuar.", True)
+            self.set_notice("Preciso encontrar yay e sudo para continuar.")
             return
 
         command = [yay, "-Syyu", "--sudo", sudo, "--sudoflags=-A", "--sudoloop=false",
@@ -635,11 +529,12 @@ class UpdateCenter(Adw.Application):
         self.operation_active = True
         self.awaiting_refresh = False
         self.pages.set_visible_child_name("operation")
-        self.page_title.set_label("Atualização em andamento")
-        self.page_subtitle.set_label("Acompanhe o processo aqui. A Central solicitará sua senha quando necessário.")
+        self.restart_hint.set_visible(False)
+        self.page_title.set_label("Atualizando o sistema")
         self.page_subtitle.set_label("Mantenha o computador ligado até terminar.")
         self.set_notice()
-        self.operation_label.set_label("Preparando a atualização…")
+        self.operation_progress_label.set_visible(True)
+        self.operation_progress.set_visible(True)
         self.operation_log.get_buffer().set_text("")
         self.operation_log_toggle.set_active(False)
         self.operation_log_revealer.set_reveal_child(False)
@@ -648,7 +543,6 @@ class UpdateCenter(Adw.Application):
         for name, old, new, group, source in self.packages:
             self._add_operation_package(name, old, new, group, source)
         self._update_operation_progress()
-        self.operation_spinner.start()
         self.set_busy(True)
         try:
             self.session = UpdateSession(
@@ -660,13 +554,12 @@ class UpdateCenter(Adw.Application):
             self.session.start()
         except Exception as exc:
             self.operation_active = False
-            self.operation_spinner.stop()
             self.pages.set_visible_child_name("packages")
-            self.page_title.set_label("Revise antes de instalar")
-            self.page_subtitle.set_label("Confira os nomes e as versões que serão atualizadas.")
+            self.restart_hint.set_visible(any(requires_restart(item[0]) for item in self.packages))
             self.page_title.set_label("Não foi possível iniciar")
+            self.page_subtitle.set_label("Confira os detalhes e tente novamente.")
             self.set_busy(False)
-            self.set_notice(str(exc), True)
+            self.set_notice(str(exc))
 
     def _append_operation_output(self, text):
         text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)", "", text)
@@ -679,17 +572,14 @@ class UpdateCenter(Adw.Application):
         if buffer.get_char_count() > 250000:
             buffer.delete(buffer.get_start_iter(), buffer.get_iter_at_offset(buffer.get_char_count() - 200000))
         self.operation_log.scroll_to_iter(buffer.get_end_iter(), 0.0, False, 0.0, 1.0)
-        if self.operation_active:
-            self.operation_label.set_label("Atualização em andamento…")
         return GLib.SOURCE_REMOVE
 
     def _show_password_dialog(self, request):
         if not self.operation_active:
             request.respond(None)
             return GLib.SOURCE_REMOVE
-        dialog = Adw.MessageDialog(transient_for=self.window, heading="Autenticação necessária",
-                                   body="Digite sua senha de administrador para continuar a atualização.")
-        dialog.set_modal(True)
+        dialog = Adw.AlertDialog(heading="Autenticação necessária",
+                                 body="Digite sua senha de administrador para continuar a atualização.")
         password = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text="Senha")
         dialog.set_extra_child(password)
         dialog.add_response("cancel", "Cancelar")
@@ -706,11 +596,14 @@ class UpdateCenter(Adw.Application):
             self.password_dialog = None
             self.password_request = None
             request.respond(value)
+
+        def authenticate(_entry):
+            dialog.set_close_response("authenticate")
             dialog.close()
 
         dialog.connect("response", respond)
-        password.connect("activate", lambda *_: dialog.response("authenticate"))
-        dialog.present()
+        password.connect("activate", authenticate)
+        dialog.present(self.window)
         password.grab_focus()
         return GLib.SOURCE_REMOVE
 
@@ -736,38 +629,32 @@ class UpdateCenter(Adw.Application):
             self.operation_current_package = None
             self._update_operation_progress()
         if self.password_dialog:
-            self.password_dialog.response("cancel")
+            self.password_dialog.force_close()
         self.operation_active = False
         self.operation_finished_view = True
         self.operation_package_list.invalidate_filter()
         completed = sum(item["row"].operation_state == "done" for item in self.operation_package_rows.values())
         self.operation_package_placeholder.set_label("Nenhum pacote foi processado nesta operação.")
         self.session = None
-        self.operation_spinner.stop()
         self.awaiting_refresh = True
         self.set_busy(False)
-        self.apply_button.set_sensitive(True)
+        self.operation_progress.set_visible(False)
+        self.operation_progress_label.set_visible(False)
+        self.page_title.set_label("Atualização concluída" if code == 0 else "Atualização interrompida")
+        self.page_subtitle.set_label("1 pacote concluído" if completed == 1 else f"{completed} pacotes concluídos")
         if code == 0:
             self._request_indicator_refresh()
-        self.page_title.set_label("Processo finalizado" if code == 0 else "Atualização interrompida")
-        self.page_subtitle.set_label("Confira os pacotes processados nesta operação.")
-        if code == 0:
-            self.operation_label.set_label("Atualização concluída")
-            self.operation_progress_label.set_label(f"{completed} pacote" + ("s" if completed != 1 else "") + " processado" + ("s" if completed != 1 else ""))
             self.set_notice()
             if any(requires_restart(name) and item["row"].operation_state == "done"
                    for name, item in self.operation_package_rows.items()):
                 self._offer_restart()
         else:
-            self.operation_label.set_label("Confira os detalhes da operação")
-            self.operation_progress_label.set_label(f"{completed} pacote" + ("s" if completed != 1 else "") + " concluído" + ("s" if completed != 1 else ""))
-            self.set_notice("Alguns pacotes podem já ter sido atualizados. Confira os detalhes antes de tentar novamente.", True)
-        self.update_primary_button()
+            self.set_notice("Alguns pacotes podem ter sido atualizados. Confira o terminal antes de tentar novamente.")
         return GLib.SOURCE_REMOVE
 
     def _offer_restart(self):
-        dialog = Adw.MessageDialog(transient_for=self.window, heading="Reiniciar agora?",
-                                   body="Algumas atualizações precisam de uma reinicialização. Salve seu trabalho antes de continuar.")
+        dialog = Adw.AlertDialog(heading="Reiniciar agora?",
+                                 body="Algumas atualizações precisam de uma reinicialização. Salve seu trabalho antes de continuar.")
         dialog.add_response("later", "Mais tarde")
         dialog.add_response("restart", "Reiniciar")
         dialog.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
@@ -781,9 +668,9 @@ class UpdateCenter(Adw.Application):
                         "org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager", None
                     ).call("Reboot", None, Gio.DBusCallFlags.NONE, -1, None, None, None)
                 except GLib.Error as exc:
-                    self.set_notice(f"Não foi possível solicitar o reinício: {exc.message}", True)
+                    self.set_notice(f"Não foi possível solicitar o reinício: {exc.message}")
         dialog.connect("response", respond)
-        dialog.present()
+        dialog.present(self.window)
 
     def _request_indicator_refresh(self):
         cache_dir = os.path.join(GLib.get_user_cache_dir(), "arch-update-center")
@@ -805,11 +692,11 @@ class UpdateCenter(Adw.Application):
     def _on_close_request(self, *_):
         if not self.operation_active:
             return False
-        dialog = Adw.MessageDialog(transient_for=self.window, heading="Atualização em andamento",
-                                   body="Aguarde a atualização terminar antes de fechar a Central.")
+        dialog = Adw.AlertDialog(heading="Atualização em andamento",
+                                 body="Aguarde a atualização terminar antes de fechar a Central.")
         dialog.add_response("ok", "Entendi")
         dialog.set_close_response("ok")
-        dialog.present()
+        dialog.present(self.window)
         return True
 
 
