@@ -1,0 +1,19 @@
+.summary-title { font-size: 1.65rem; font-weight: 750; letter-spacing: -0.6px; }
+.summary-detail, .package-status-pending, .package-status-skipped { color: alpha(currentColor, 0.68); }
+.repository { font-weight: 650; }
+.repository-count { font-variant-numeric: tabular-nums; }
+.packages row { padding: 3px 6px; }
+.packages .subtitle { font-variant-numeric: tabular-nums; }
+.package-icon { color: var(--accent-color); background: alpha(var(--accent-color), 0.09);
+                padding: 9px; border-radius: 11px; }
+.package-status-done { color: var(--success-color); }
+.package-status-failed { color: var(--error-color); font-weight: 600; }
+.package-activity { color: var(--accent-color); }
+.status-icon { padding: 22px; border-radius: 50%; color: var(--accent-color);
+               background: alpha(var(--accent-color), 0.1); }
+.status-icon.success { color: var(--success-color); background: alpha(var(--success-color), 0.1); }
+.status-icon.error { color: var(--error-color); background: alpha(var(--error-color), 0.1); }
+.notice { background: alpha(var(--warning-color), 0.09); padding: 10px 14px; border-radius: 12px; }
+.notice image { color: var(--warning-color); }
+searchentry { border-radius: 12px; padding: 6px 10px; min-height: 26px; }
+.terminal, .terminal text { background: #16191f; color: #edf1fa; }

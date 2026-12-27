@@ -1,10 +1,10 @@
 # Central de atualizações do Arch
 
-Interface GTK 4 / libadwaita em português para revisar pacotes e executar atualizações do Arch Linux com `yay`, incluindo pacotes do AUR.
+Aplicativo em Rust com GTK 4 e libadwaita em português para revisar pacotes e executar atualizações do Arch Linux com `yay`, incluindo pacotes do AUR.
 
 ## Instalação
 
-Requer Arch Linux com GNOME Shell 51, `yay`, `sudo`, `fakeroot`, Python 3, PyGObject, GTK 4 e libadwaita.
+Requer Arch Linux com GNOME Shell 51, `yay`, `sudo`, `fakeroot`, GTK 4.16 ou mais recente, libadwaita 1.6 ou mais recente e `desktop-file-utils`. Para compilar, instale Rust estável com Cargo e `base-devel`.
 
 Clone ou extraia o projeto e execute:
 
@@ -31,3 +31,17 @@ Ao abrir a Central novamente pelo indicador, a lista é consultada outra vez.
 - Ao terminar, clique em **Conferir atualizações** para atualizar a lista.
 
 Como a atualização é completa, mantenha o computador ligado até o processo terminar.
+
+
+## Desenvolvimento
+
+```sh
+cargo test --release --locked
+cargo clippy --release --all-targets -- -D warnings
+cargo build --release --locked
+target/release/arch-update-center --check
+```
+
+O teste da interface requer uma sessão gráfica. Os testes de autenticação usam um processo simulado. A opção `--check` faz uma consulta real e retorna JSON para a extensão do GNOME. Use `--check --force` para sincronizar novamente a base temporária.
+
+A Central usa Cairo por padrão para reduzir o custo de inicialização. Para testar outro renderizador, defina `GSK_RENDERER`. Com a Central fechada, execute `ARCH_UPDATE_PROFILE=1 ~/.local/bin/arch-update-center` para observar os eventos `first-frame` (primeiro quadro desenhado) e `ready` (fim da consulta, inclusive em caso de erro). A velocidade da consulta depende da rede e dos espelhos.

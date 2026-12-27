@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Migra a interface GTK 4, a consulta de pacotes e a autenticação para um executável em Rust.
+- Usa Cairo por padrão e consulta os repositórios em um processo separado.
+- Mantém a busca, o andamento por pacote, o terminal e a opção de reiniciar.
+- Atualiza o indicador do GNOME para usar o verificador nativo. O GNOME pode carregar essa mudança apenas na próxima sessão.
+
 ## 0.5.0
 
 - Redesenha a Central em GTK 4 e libadwaita com resumo da consulta, listas por repositório e indicação discreta de reinício.

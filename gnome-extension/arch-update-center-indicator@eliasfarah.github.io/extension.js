@@ -107,15 +107,10 @@ export default class ArchUpdateCenterIndicator extends Extension {
         if (this._disabled || this._checking)
             return;
 
-        const python = GLib.find_program_in_path('python3');
         const checker = GLib.build_filenamev([
-            GLib.get_home_dir(),
-            '.local',
-            'lib',
-            'arch-update-center',
-            'update_checker.py',
+            GLib.get_home_dir(), '.local', 'bin', 'arch-update-center',
         ]);
-        if (!python || !GLib.file_test(checker, GLib.FileTest.IS_REGULAR)) {
+        if (!GLib.file_test(checker, GLib.FileTest.IS_EXECUTABLE)) {
             this._countLabel.set_text('!');
             this._button?.set_accessible_name('O verificador não está instalado. Reinstale a Central.');
             return;
@@ -128,7 +123,7 @@ export default class ArchUpdateCenterIndicator extends Extension {
         }
         try {
             const proc = Gio.Subprocess.new(
-                [python, checker],
+                [checker, '--check'],
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
             );
             proc.communicate_utf8_async(null, null, (source, result) => {

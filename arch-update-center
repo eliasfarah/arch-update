@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/python3 "$HOME/.local/lib/arch-update-center/main.py" "$@"
+exec "$HOME/.local/bin/arch-update-center" "$@"
