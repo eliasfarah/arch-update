@@ -17,3 +17,22 @@
 .notice image { color: var(--warning-color); }
 searchentry { border-radius: 12px; padding: 6px 10px; min-height: 26px; }
 .terminal, .terminal text { background: #16191f; color: #edf1fa; }
+
+.catalog-row { padding: 11px 9px; }
+.catalog-row .summary-detail { font-size: 0.92rem; }
+.package-icon.violet { color: #9673df; background: alpha(#9673df, 0.12); }
+.package-icon.teal { color: #159c91; background: alpha(#159c91, 0.12); }
+.package-icon.amber { color: #dc8a27; background: alpha(#dc8a27, 0.12); }
+.repo-badge { border-radius: 6px; padding: 1px 6px; font-size: .8rem; font-weight: 600;
+              color: var(--accent-color); background: alpha(var(--accent-color), 0.10); }
+.repo-badge.aur { color: #9970e0; background: alpha(#9970e0, 0.12); }
+button.search-submit.pill { border-radius: 12px; padding: 0 22px; }
+button.install-package.pill { color: var(--accent-color); background: alpha(var(--accent-color), .1);
+                   border-radius: 18px; font-weight: 650; padding: 6px 17px; }
+button.install-package.pill:hover { background: alpha(var(--accent-color), .19); }
+button.install-package.pill:active { background: alpha(var(--accent-color), .25); }
+.remove-package { color: alpha(currentColor, .66); }
+.remove-package:hover { color: var(--destructive-color); background: alpha(var(--destructive-color), .1); }
+button.example.pill { border-radius: 24px; padding: 7px 14px; background: var(--card-bg-color);
+           box-shadow: 0 1px 3px alpha(black, .10), 0 0 0 1px alpha(black, .04); }
+button.example.pill:hover { background: alpha(var(--accent-color), .12); }

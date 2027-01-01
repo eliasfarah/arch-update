@@ -68,10 +68,36 @@ fn authenticate(listener: &UnixListener, tx: &Sender<Event>) -> Result<()> {
     Ok(())
 }
 
-pub fn upgrade(tx: &Sender<Event>) -> Result<bool> {
-    let sudo = gtk::glib::find_program_in_path("sudo").context("sudo não encontrado")?;
+#[derive(Clone, Debug)]
+pub enum Operation {
+    Upgrade,
+    Install { repo: String, name: String },
+    Remove { name: String },
+}
+
+fn command(op: &Operation, sudo: &std::path::Path) -> Result<Command> {
+    use crate::catalog::valid_id;
     let mut cmd = Command::new("yay");
-    cmd.args(["-Syyu", "--sudo"]).arg(sudo).args([
+    let target = match op {
+        Operation::Upgrade => {
+            cmd.arg("-Syyu");
+            None
+        }
+        Operation::Install { repo, name } => {
+            ensure!(
+                valid_id(repo) && repo != "local" && valid_id(name),
+                "Pacote inválido"
+            );
+            cmd.args(["-S", "--needed"]);
+            Some(format!("{repo}/{name}"))
+        }
+        Operation::Remove { name } => {
+            ensure!(valid_id(name), "Pacote inválido");
+            cmd.arg("-R");
+            Some(name.clone())
+        }
+    };
+    cmd.arg("--sudo").arg(sudo).args([
         "--sudoflags=-A",
         "--sudoloop=false",
         "--noconfirm",
@@ -92,7 +118,15 @@ pub fn upgrade(tx: &Sender<Event>) -> Result<bool> {
         "--color=never",
         "--noprogressbar",
     ]);
-    run(cmd, tx, &env::current_exe()?)
+    if let Some(target) = target {
+        cmd.arg("--").arg(target);
+    }
+    Ok(cmd)
+}
+
+pub fn execute(op: &Operation, tx: &Sender<Event>) -> Result<bool> {
+    let sudo = gtk::glib::find_program_in_path("sudo").context("sudo não encontrado")?;
+    run(command(op, &sudo)?, tx, &env::current_exe()?)
 }
 
 pub fn run(mut cmd: Command, tx: &Sender<Event>, executable: &std::path::Path) -> Result<bool> {
@@ -207,4 +241,45 @@ fn progress() {
     );
     assert_eq!(action("installing x"), Some(("x", "Instalando")));
     assert_eq!(action("checking keys..."), None);
+}
+
+#[test]
+fn transaction_targets() {
+    let sudo = std::path::Path::new("/usr/bin/sudo");
+    for (op, first, target) in [
+        (Operation::Upgrade, "-Syyu", "--noprogressbar"),
+        (
+            Operation::Install {
+                repo: "aur".into(),
+                name: "tool-git".into(),
+            },
+            "-S",
+            "aur/tool-git",
+        ),
+        (
+            Operation::Install {
+                repo: "extra".into(),
+                name: "tool".into(),
+            },
+            "-S",
+            "extra/tool",
+        ),
+        (
+            Operation::Remove {
+                name: "tool".into(),
+            },
+            "-R",
+            "tool",
+        ),
+    ] {
+        let cmd = command(&op, sudo).unwrap();
+        let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
+        assert_eq!(args[0], first);
+        assert_eq!(args.last(), Some(&target));
+        assert_eq!(args.contains(&"--needed"), first == "-S");
+        assert!(args.contains(&"--sudoflags=-A"));
+    }
+    for name in ["--help", "two words", "../foo", "foo;echo", ""] {
+        assert!(command(&Operation::Remove { name: name.into() }, sudo).is_err());
+    }
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Organiza a Central em três abas com navegação adaptada à largura da janela.
+- Permite buscar pacotes com o yay pelo nome ou pela descrição e filtrar os resultados por origem. Use **Ctrl+K** para abrir a busca.
+- Adiciona instalação individual dos repositórios e do AUR com confirmação e acesso à página do pacote no AUR.
+- Lista os pacotes instalados mesmo sem internet e permite removê-los com confirmação e verificação de dependências.
+- Mostra ícones de aplicativos e símbolos de categoria na busca, nas atualizações e no progresso. O pacote opcional `archlinux-appstream-data` amplia a cobertura de ícones.
+- Abre o terminal automaticamente se uma operação falhar.
+
 ## 0.6.0
 
 - Migra a interface GTK 4, a consulta de pacotes e a autenticação para um executável em Rust.

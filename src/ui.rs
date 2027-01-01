@@ -1,8 +1,11 @@
+mod browser;
+mod icons;
 use adw::prelude::*;
 use arch_update_center::{
     check::{self, Package},
-    session::{self, Event},
+    session::{self, Event, Operation},
 };
+use browser::Browser;
 use gtk::{
     Align,
     Orientation::{Horizontal, Vertical},
@@ -36,7 +39,10 @@ pub fn run() {
                 println!("first-frame");
             })));
         }
-        center.refresh();
+        if center.state.get() == State::Idle {
+            center.pages.set_visible_child_name("updates");
+            center.refresh();
+        }
     });
     app.run_with_args::<&str>(&[]);
 }
@@ -80,19 +86,7 @@ fn row(p: &Package) -> adw::ActionRow {
     if !p.new_version.is_empty() {
         r.set_subtitle(&format!("{}   →   {}", p.old_version, p.new_version));
     }
-    let icon = match p.group.as_str() {
-        "core" => "preferences-system-symbolic",
-        "aur" => "system-users-symbolic",
-        "multilib" => "applications-engineering-symbolic",
-        _ => "package-x-generic-symbolic",
-    };
-    r.add_prefix(
-        &gtk::Image::builder()
-            .icon_name(icon)
-            .valign(Align::Center)
-            .css_classes(["package-icon"])
-            .build(),
-    );
+    r.add_prefix(&icons::package(&p.name, &p.group, ""));
     r
 }
 
@@ -133,14 +127,20 @@ fn summary(title: &str, detail: &str, restart: bool) -> (gtk::Box, gtk::Label, g
 #[derive(PartialEq, Clone, Copy)]
 enum State {
     Idle,
-    Checking,
     Installing,
+    Finished,
 }
 
 struct Center {
     window: adw::ApplicationWindow,
     content: gtk::Box,
+    pages: adw::ViewStack,
+    search: Rc<Browser>,
+    installed: Rc<Browser>,
+    progress_page: gtk::Box,
     refresh: gtk::Button,
+    checking: Cell<bool>,
+    generation: Cell<u64>,
     state: Cell<State>,
 }
 
@@ -148,9 +148,9 @@ impl Center {
     fn new(app: &adw::Application) -> Rc<Self> {
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Atualizações do sistema")
-            .default_width(760)
-            .default_height(680)
+            .title("Central do Arch")
+            .default_width(800)
+            .default_height(700)
             .width_request(420)
             .height_request(480)
             .build();
@@ -164,7 +164,23 @@ impl Center {
         let root = adw::ToolbarView::new();
         window.set_content(Some(&root));
         let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&adw::WindowTitle::new("Atualizações do sistema", "")));
+        let pages = adw::ViewStack::new();
+        let switcher = adw::ViewSwitcher::builder()
+            .stack(&pages)
+            .policy(adw::ViewSwitcherPolicy::Wide)
+            .build();
+        header.set_title_widget(Some(&switcher));
+        let bottom = adw::ViewSwitcherBar::builder().stack(&pages).build();
+        root.add_bottom_bar(&bottom);
+        let compact =
+            adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 650sp").unwrap());
+        compact.add_setter(
+            &header,
+            "title-widget",
+            Some(&adw::WindowTitle::new("Central do Arch", "").to_value()),
+        );
+        compact.add_setter(&bottom, "reveal", Some(&true.to_value()));
+        window.add_breakpoint(compact);
         let refresh = gtk::Button::builder()
             .icon_name("view-refresh-symbolic")
             .tooltip_text("Procurar atualizações")
@@ -181,7 +197,28 @@ impl Center {
                 .build(),
         );
         root.add_top_bar(&header);
-        let content = gtk::Box::builder()
+        let content = gtk::Box::new(Vertical, 16);
+        let search = Browser::new(false);
+        let installed = Browser::new(true);
+        pages.add_titled_with_icon(
+            &content,
+            Some("updates"),
+            "Atualizações",
+            "software-update-available-symbolic",
+        );
+        pages.add_titled_with_icon(
+            &search.page,
+            Some("search"),
+            "Buscar",
+            "system-search-symbolic",
+        );
+        pages.add_titled_with_icon(
+            &installed.page,
+            Some("installed"),
+            "Instalados",
+            "package-x-generic-symbolic",
+        );
+        let layout = gtk::Box::builder()
             .orientation(Vertical)
             .spacing(16)
             .margin_top(14)
@@ -189,19 +226,56 @@ impl Center {
             .margin_start(24)
             .margin_end(24)
             .build();
+        layout.append(&pages);
+        pages.set_vexpand(true);
+        let progress_page = gtk::Box::new(Vertical, 16);
+        progress_page.set_visible(false);
+        layout.append(&progress_page);
+        for widget in [switcher.upcast_ref::<gtk::Widget>(), bottom.upcast_ref()] {
+            pages
+                .bind_property("visible", widget, "sensitive")
+                .sync_create()
+                .build();
+        }
         root.set_content(Some(
             &adw::Clamp::builder()
                 .maximum_size(740)
                 .tightening_threshold(520)
-                .child(&content)
+                .child(&layout)
                 .build(),
         ));
         let ui = Rc::new(Self {
             window,
             content,
+            pages,
+            search,
+            installed,
+            progress_page,
             refresh,
+            checking: Cell::new(false),
+            generation: Cell::new(0),
             state: Cell::new(State::Idle),
         });
+        ui.search.connect(&ui);
+        ui.installed.connect(&ui);
+        ui.pages.connect_visible_child_name_notify(glib::clone!(
+            #[weak]
+            ui,
+            move |_| ui.page_changed()
+        ));
+        let find = gio::SimpleAction::new("find", None);
+        find.connect_activate(glib::clone!(
+            #[weak]
+            ui,
+            move |_, _| {
+                if ui.state.get() == State::Idle && ui.window.visible_dialog().is_none() {
+                    ui.pages.set_visible_child_name("search");
+                    ui.search.focus();
+                }
+            }
+        ));
+        app.add_action(&find);
+        app.set_accels_for_action("app.find", &["<Control>k"]);
         let refresh = gio::SimpleAction::new("refresh", None);
         refresh.connect_activate(glib::clone!(
             #[weak]
@@ -222,7 +296,7 @@ impl Center {
                     .developer_name("Elias Farah")
                     .website(REPO)
                     .issue_url(format!("{REPO}/issues"))
-                    .comments("Consulte e instale atualizações do Arch Linux e do AUR.")
+                    .comments("Atualize o sistema e gerencie pacotes do Arch Linux e do AUR.")
                     .build()
                     .present(Some(&ui.window));
             }
@@ -238,8 +312,8 @@ impl Center {
                     return glib::Propagation::Proceed;
                 }
                 let dialog = adw::AlertDialog::builder()
-                    .heading("Atualização em andamento")
-                    .body("Aguarde a atualização terminar antes de fechar a Central.")
+                    .heading("Operação em andamento")
+                    .body("Aguarde a operação terminar antes de fechar a Central.")
                     .build();
                 dialog.add_response("ok", "Entendi");
                 dialog.present(Some(window));
@@ -255,16 +329,46 @@ impl Center {
         }
     }
 
-    fn set_state(&self, state: State) {
-        self.state.set(state);
-        self.refresh.set_sensitive(state == State::Idle);
+    fn page_changed(self: &Rc<Self>) {
+        let page = self.pages.visible_child_name();
+        self.refresh.set_sensitive(
+            self.state.get() == State::Idle
+                && (page.as_deref() != Some("updates") || !self.checking.get()),
+        );
+        let browser = match page.as_deref() {
+            Some("search") => &self.search,
+            Some("installed") => &self.installed,
+            _ => {
+                self.refresh.set_tooltip_text(Some("Procurar atualizações"));
+                if self.content.first_child().is_none() {
+                    self.refresh_updates();
+                }
+                return;
+            }
+        };
+        self.refresh.set_tooltip_text(Some("Recarregar pacotes"));
+        browser.show();
     }
 
     fn refresh(self: &Rc<Self>) {
-        if self.state.get() != State::Idle {
+        if self.state.get() != State::Idle || self.window.visible_dialog().is_some() {
             return;
         }
-        self.set_state(State::Checking);
+        match self.pages.visible_child_name().as_deref() {
+            Some("search") => self.search.reload(),
+            Some("installed") => self.installed.reload(),
+            _ => self.refresh_updates(),
+        }
+    }
+
+    fn refresh_updates(self: &Rc<Self>) {
+        if self.checking.replace(true) {
+            return;
+        }
+        let generation = self.generation.get();
+        if self.pages.visible_child_name().as_deref() == Some("updates") {
+            self.refresh.set_sensitive(false);
+        }
         self.status(
             "Buscando atualizações",
             "Consultando os repositórios do Arch Linux e o AUR…",
@@ -273,7 +377,13 @@ impl Center {
         let ui = self.clone();
         glib::spawn_future_local(async move {
             let result = query().await;
-            ui.set_state(State::Idle);
+            if generation != ui.generation.get() {
+                return;
+            }
+            ui.checking.set(false);
+            if ui.state.get() == State::Idle {
+                ui.refresh.set_sensitive(true);
+            }
             match result {
                 Ok(pkgs) if pkgs.is_empty() => ui.status(
                     "Sistema atualizado",
@@ -294,7 +404,7 @@ impl Center {
         let page = gtk::Box::new(Vertical, 12);
         page.set_valign(Align::Center);
         page.set_halign(Align::Center);
-        let loading = self.state.get() == State::Checking;
+        let loading = self.checking.get();
         if loading {
             page.append(
                 &adw::Spinner::builder()
@@ -442,7 +552,7 @@ impl Center {
         install.connect_clicked(glib::clone!(
             #[weak(rename_to=ui)]
             self,
-            move |_| ui.install(&pkgs)
+            move |_| ui.perform(Operation::Upgrade, &pkgs)
         ));
         footer.append(&install);
         self.content.append(&footer);
@@ -482,7 +592,7 @@ impl Progress {
             current: None,
             completed: 0,
             bar: gtk::ProgressBar::new(),
-            caption: label("Preparando a atualização…", "heading"),
+            caption: label("Preparando a operação…", "heading"),
             log: gtk::TextView::builder()
                 .editable(false)
                 .cursor_visible(false)
@@ -602,25 +712,44 @@ impl Progress {
 }
 
 impl Center {
-    fn install(self: &Rc<Self>, pkgs: &[Package]) {
+    fn perform(self: &Rc<Self>, operation: Operation, pkgs: &[Package]) {
         if self.state.get() != State::Idle || pkgs.is_empty() {
             return;
         }
-        self.set_state(State::Installing);
-        self.clear();
-        let (header, title, subtitle) = summary(
-            "Atualizando o sistema",
-            "Mantenha o computador ligado até terminar.",
-            false,
-        );
-        self.content.append(&header);
+        self.state.set(State::Installing);
+        self.refresh.set_sensitive(false);
+        self.pages.set_visible(false);
+        self.progress_page.set_visible(true);
+        let (heading, success, failure, back) = match operation {
+            Operation::Upgrade => (
+                "Atualizando o sistema",
+                "Atualização concluída",
+                "Atualização interrompida",
+                "Conferir atualizações",
+            ),
+            Operation::Install { .. } => (
+                "Instalando pacote",
+                "Instalação concluída",
+                "Instalação interrompida",
+                "Voltar à busca",
+            ),
+            Operation::Remove { .. } => (
+                "Removendo pacote",
+                "Remoção concluída",
+                "Remoção interrompida",
+                "Voltar aos pacotes",
+            ),
+        };
+        let (header, title, subtitle) =
+            summary(heading, "Mantenha o computador ligado até terminar.", false);
+        self.progress_page.append(&header);
         let mut progress = Progress::new();
         for p in pkgs {
             progress.add(p);
         }
-        self.content.append(&progress.caption);
-        self.content.append(&progress.bar);
-        self.content.append(&scroll(&progress.list));
+        self.progress_page.append(&progress.caption);
+        self.progress_page.append(&progress.bar);
+        self.progress_page.append(&scroll(&progress.list));
         let terminal = scroll(&progress.log);
         terminal.set_vexpand(false);
         terminal.set_min_content_height(115);
@@ -629,7 +758,7 @@ impl Center {
             .child(&terminal)
             .transition_type(gtk::RevealerTransitionType::SlideDown)
             .build();
-        self.content.append(&reveal);
+        self.progress_page.append(&reveal);
         let footer = gtk::Box::new(Horizontal, 12);
         let toggle = gtk::ToggleButton::with_label("Ver terminal");
         toggle.add_css_class("flat");
@@ -642,16 +771,20 @@ impl Center {
             });
         });
         footer.append(&toggle);
-        let retry = primary("Conferir atualizações");
+        let retry = primary(back);
         retry.set_hexpand(true);
         retry.set_visible(false);
-        retry.set_action_name(Some("app.refresh"));
+        retry.connect_clicked(glib::clone!(
+            #[weak(rename_to=ui)]
+            self,
+            move |_| ui.return_to_packages()
+        ));
         footer.append(&retry);
-        self.content.append(&footer);
+        self.progress_page.append(&footer);
 
         let (tx, rx) = async_channel::bounded(32);
         thread::spawn(move || {
-            let result = session::upgrade(&tx);
+            let result = session::execute(&operation, &tx);
             let _ = tx.send_blocking(Event::Exit(result));
         });
         let ui = self.clone();
@@ -692,14 +825,15 @@ impl Center {
                 "dim-label",
             )));
             progress.bar.set_visible(false);
+            if !ok {
+                toggle.set_active(true);
+            }
             progress.caption.set_visible(!ok);
-            progress.caption.set_text("Alguns pacotes podem ter sido atualizados. Confira o terminal antes de tentar novamente.");
+            progress
+                .caption
+                .set_text("Confira os detalhes no terminal antes de tentar novamente.");
             progress.caption.set_css_classes(&["notice"]);
-            title.set_text(if ok {
-                "Atualização concluída"
-            } else {
-                "Atualização interrompida"
-            });
+            title.set_text(if ok { success } else { failure });
             let n = progress.completed;
             subtitle.set_text(&if n == 1 {
                 "1 pacote concluído".to_owned()
@@ -707,7 +841,7 @@ impl Center {
                 format!("{n} pacotes concluídos")
             });
             retry.set_visible(true);
-            ui.set_state(State::Idle);
+            ui.state.set(State::Finished);
             if ok {
                 let _ = std::fs::write(
                     check::cache().join("refresh-request"),
@@ -720,6 +854,24 @@ impl Center {
         });
     }
 
+    fn return_to_packages(self: &Rc<Self>) {
+        if self.state.get() != State::Finished {
+            return;
+        }
+        self.progress_page.set_visible(false);
+        while let Some(child) = self.progress_page.first_child() {
+            self.progress_page.remove(&child);
+        }
+        self.state.set(State::Idle);
+        self.pages.set_visible(true);
+        self.search.invalidate();
+        self.installed.invalidate();
+        self.generation.set(self.generation.get() + 1);
+        self.checking.set(false);
+        self.clear();
+        self.page_changed();
+    }
+
     fn password(&self, socket: std::os::unix::net::UnixStream) -> adw::AlertDialog {
         let entry = gtk::PasswordEntry::builder()
             .show_peek_icon(true)
@@ -727,7 +879,7 @@ impl Center {
             .build();
         let dialog = adw::AlertDialog::builder()
             .heading("Autenticação necessária")
-            .body("Digite sua senha de administrador para continuar a atualização.")
+            .body("Digite sua senha de administrador para continuar.")
             .extra_child(&entry)
             .build();
         dialog.add_responses(&[("cancel", "Cancelar"), ("authenticate", "Continuar")]);
