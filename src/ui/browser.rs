@@ -529,6 +529,7 @@ mod tests {
         time::Duration,
     };
 
+    #[track_caller]
     fn wait_for(done: impl Fn() -> bool) {
         for _ in 0..250 {
             if done() {
@@ -608,6 +609,10 @@ esac
             eprintln!("Sem display GTK, teste de pacotes ignorado.");
             return;
         }
+        // Dialog transitions should not depend on compositor frames during tests.
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
         let app = adw::Application::builder()
             .application_id("io.github.farah.CatalogTest")
             .flags(gio::ApplicationFlags::NON_UNIQUE)

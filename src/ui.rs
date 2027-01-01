@@ -201,12 +201,6 @@ impl Center {
         let search = Browser::new(false);
         let installed = Browser::new(true);
         pages.add_titled_with_icon(
-            &content,
-            Some("updates"),
-            "Atualizações",
-            "software-update-available-symbolic",
-        );
-        pages.add_titled_with_icon(
             &search.page,
             Some("search"),
             "Buscar",
@@ -217,6 +211,12 @@ impl Center {
             Some("installed"),
             "Instalados",
             "package-x-generic-symbolic",
+        );
+        pages.add_titled_with_icon(
+            &content,
+            Some("updates"),
+            "Atualizações",
+            "software-update-available-symbolic",
         );
         let layout = gtk::Box::builder()
             .orientation(Vertical)
@@ -994,6 +994,18 @@ mod tests {
             .build();
         app.register(None::<&gio::Cancellable>).unwrap();
         let ui = Center::new(&app);
+        let tabs = ui.pages.pages();
+        let names: Vec<_> = (0..tabs.n_items())
+            .map(|i| {
+                let tab = tabs
+                    .item(i)
+                    .unwrap()
+                    .downcast::<adw::ViewStackPage>()
+                    .unwrap();
+                tab.name().unwrap()
+            })
+            .collect();
+        assert_eq!(names, ["search", "installed", "updates"]);
         let pkgs = vec![
             Package {
                 name: "linux".into(),

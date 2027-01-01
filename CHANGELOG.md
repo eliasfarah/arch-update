@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- A ordem das abas agora é **Buscar**, **Instalados** e **Atualizações**, tanto na janela ampla quanto na compacta.
+- A Central continua abrindo em **Atualizações** pelo menu de aplicativos e pelo indicador do GNOME.
+
 ## 0.7.0
 
 - Organiza a Central em três abas com navegação adaptada à largura da janela.
